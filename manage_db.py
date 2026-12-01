@@ -7,6 +7,7 @@ schema_migrations table, so every script runs exactly once.
     python3 manage_db.py upgrade            # apply pending migrations
     python3 manage_db.py status             # show applied / pending
     python3 manage_db.py upgrade --db PATH  # use another database file
+    python3 manage_db.py create-admin       # add the staff user from ADMIN_EMAIL / ADMIN_PASSWORD
 
 To add a change: create migrations/003_describe_change.sql, then run upgrade.
 """
@@ -78,13 +79,42 @@ def status(db_path=DEFAULT_DB):
     return [(os.path.basename(p), os.path.basename(p) in done) for p in migration_files()]
 
 
+def create_admin(db_path=DEFAULT_DB, email=None, password=None, full_name="System Administrator"):
+    """Create the first staff account from environment variables (never hard-coded).
+
+    Returns True if a user was created, False if that email already exists.
+    """
+    from werkzeug.security import generate_password_hash
+
+    email = (email or os.environ.get("ADMIN_EMAIL", "")).strip().lower()
+    password = password or os.environ.get("ADMIN_PASSWORD", "")
+    if not email or not password:
+        raise SystemExit("Set ADMIN_EMAIL and ADMIN_PASSWORD in the environment first.")
+
+    conn = _connect(db_path)
+    try:
+        if conn.execute("SELECT 1 FROM Users WHERE lower(email) = ?", (email,)).fetchone():
+            return False
+        conn.execute(
+            "INSERT INTO Users (email, password_hash, full_name) VALUES (?, ?, ?)",
+            (email, generate_password_hash(password), full_name),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["upgrade", "status"])
+    parser.add_argument("command", choices=["upgrade", "status", "create-admin"])
     parser.add_argument("--db", default=DEFAULT_DB, help="path to the SQLite file")
     args = parser.parse_args(argv)
 
-    if args.command == "upgrade":
+    if args.command == "create-admin":
+        created = create_admin(args.db)
+        print("Admin user created." if created else "Admin user already exists.")
+    elif args.command == "upgrade":
         applied = upgrade(args.db)
         if applied:
             for v in applied:

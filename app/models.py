@@ -1,10 +1,15 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 from app import db
 
 STATUSES = ["New", "In Review", "Contacted", "Archived"]
 AGE_CATEGORIES = ["50-59", "60+", "Child Disability"]
+
+
+def utcnow():
+    """Current UTC time without tzinfo (how SQLite stores it). Replaces deprecated datetime.utcnow()."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class User(UserMixin, db.Model):
@@ -37,7 +42,7 @@ class Intake(db.Model):
     case_summary = db.Column(db.Text, nullable=False)
     status = db.Column(db.String(20), default="New", index=True)  # New, In Review, Contacted, Archived
     pdf_filename = db.Column(db.String(255), nullable=True)
-    submitted_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    submitted_at = db.Column(db.DateTime, default=utcnow, index=True)
 
     history = db.relationship(
         "IntakeStatusHistory", backref="intake", cascade="all, delete-orphan",
@@ -51,7 +56,7 @@ class IntakeStatusHistory(db.Model):
     intake_id = db.Column(db.Integer, db.ForeignKey("Intakes.intake_id"))
     old_status = db.Column(db.String(20), nullable=False)
     new_status = db.Column(db.String(20), nullable=False)
-    changed_at = db.Column(db.DateTime, default=datetime.utcnow)
+    changed_at = db.Column(db.DateTime, default=utcnow)
 
 
 class ContactSubmission(db.Model):
@@ -60,4 +65,4 @@ class ContactSubmission(db.Model):
     sender_name = db.Column(db.String(100), nullable=False)
     sender_email = db.Column(db.String(120), nullable=False)
     message = db.Column(db.Text, nullable=False)
-    submitted_at = db.Column(db.DateTime, default=datetime.utcnow)
+    submitted_at = db.Column(db.DateTime, default=utcnow)

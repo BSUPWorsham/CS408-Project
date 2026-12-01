@@ -32,25 +32,30 @@
         <form method="get" action="{{ url_for('admin.dashboard') }}" class="panel filter-panel mb-4" aria-labelledby="filter-heading">
             <h2 class="h4" id="filter-heading">Filter intakes</h2>
             <div class="row g-3 align-items-end">
-                <div class="col-12 col-sm-6 col-lg">
+                <div class="col-12 col-lg-4">
+                    <label class="form-label" for="q">Client name</label>
+                    <input class="form-control" type="search" id="q" name="q" value="{{ filters.q }}" maxlength="100"
+                           placeholder="Search by name" autocomplete="off">
+                </div>
+                <div class="col-12 col-sm-6 col-lg-4">
                     <label class="form-label" for="status">Status</label>
                     <select class="form-select" id="status" name="status">
                         <option value="">All statuses</option>
                         {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if filters.status == s }}>{{ s }}</option>{% endfor %}
                     </select>
                 </div>
-                <div class="col-12 col-sm-6 col-lg">
+                <div class="col-12 col-sm-6 col-lg-4">
                     <label class="form-label" for="age_category">Age category</label>
                     <select class="form-select" id="age_category" name="age_category">
                         <option value="">All age categories</option>
                         {% for a in age_categories %}<option value="{{ a }}" {{ 'selected' if filters.age_category == a }}>{{ a }}</option>{% endfor %}
                     </select>
                 </div>
-                <div class="col-6 col-lg-2">
+                <div class="col-6 col-lg-3">
                     <label class="form-label" for="start">From</label>
                     <input class="form-control" type="date" id="start" name="start" value="{{ filters.start or '' }}">
                 </div>
-                <div class="col-6 col-lg-2">
+                <div class="col-6 col-lg-3">
                     <label class="form-label" for="end">To</label>
                     <input class="form-control" type="date" id="end" name="end" value="{{ filters.end or '' }}">
                 </div>
@@ -62,11 +67,18 @@
             <p class="form-text mb-0 mt-2">Dates are inclusive and use the submission date in UTC.</p>
         </form>
 
-        <div class="d-flex flex-wrap justify-content-between align-items-baseline mb-2">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
             <h2 class="h4 mb-0">Intakes</h2>
-            <p class="mb-0" role="status">
-                Showing {{ intakes|length }} of {{ total }} intake{{ '' if total == 1 else 's' }}{{ ' (filtered)' if is_filtered }}
-            </p>
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <p class="mb-0" role="status">
+                    Showing {{ intakes|length }} of {{ total }} intake{{ '' if total == 1 else 's' }}{{ ' (filtered)' if is_filtered }}
+                </p>
+                {% if intakes %}
+                <a class="btn btn-outline-spruce btn-sm" href="{{ export_url }}">
+                    <i class="bi bi-filetype-csv" aria-hidden="true"></i> Download CSV
+                </a>
+                {% endif %}
+            </div>
         </div>
 
         {% if intakes %}

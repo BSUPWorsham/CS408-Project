@@ -6,18 +6,22 @@ visitors are redirected to /login.
 Filters on /admin are read from the query string, so a filtered view can be
 bookmarked or shared between staff:
 
-    /admin?status=New&age_category=60%2B&start=2026-11-01&end=2026-11-30
+    /admin?status=New&age_category=60%2B&start=2026-11-01&end=2026-11-30&q=rivera
+
+/admin/export.csv takes the same filters and downloads the matching intakes.
 """
+import csv
+import io
 import os
 from datetime import date, datetime, time, timedelta
 
-from flask import (Blueprint, abort, current_app, flash, redirect, render_template, request,
-                   send_from_directory, url_for)
+from flask import (Blueprint, Response, abort, current_app, flash, redirect, render_template,
+                   request, send_from_directory, url_for)
 from flask_login import current_user, login_required
 from sqlalchemy import func
 
 from app import db
-from app.models import AGE_CATEGORIES, STATUSES, Intake, IntakeStatusHistory
+from app.models import AGE_CATEGORIES, STATUSES, Intake, IntakeStatusHistory, utcnow
 
 admin = Blueprint("admin", __name__)
 
@@ -36,8 +40,10 @@ def read_filters(args):
     Returns (filters, errors). Unknown or malformed values are dropped and
     reported, so a bad link shows a message instead of an empty table.
     """
-    filters = {"status": "", "age_category": "", "start": None, "end": None}
+    filters = {"q": "", "status": "", "age_category": "", "start": None, "end": None}
     errors = []
+
+    filters["q"] = " ".join(args.get("q", "").split())[:100]  # trim, collapse spaces, cap length
 
     status = args.get("status", "").strip()
     if status in STATUSES:
@@ -64,13 +70,18 @@ def read_filters(args):
     return filters, errors
 
 
-def filter_intakes(status="", age_category="", start=None, end=None):
+def filter_intakes(q="", status="", age_category="", start=None, end=None):
     """Build the intake query for the given filters (newest first).
 
-    `start` and `end` are dates and both are inclusive: end=2026-11-30 includes
-    everything submitted on Nov 30.
+    `q` matches anywhere in the client's name, ignoring case. `start` and `end`
+    are dates and both are inclusive: end=2026-11-30 includes everything
+    submitted on Nov 30.
     """
     query = Intake.query
+    if q:
+        # Escape LIKE wildcards so a search for "100%" or "a_b" matches literally.
+        pattern = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        query = query.filter(Intake.client_name.ilike(f"%{pattern}%", escape="\\"))
     if status:
         query = query.filter(Intake.status == status)
     if age_category:
@@ -101,13 +112,57 @@ def dashboard():
     counts = dict(rows)
     status_counts = [(s, counts.get(s, 0)) for s in STATUSES]
     is_filtered = any(filters.values())
+    # The CSV button exports exactly what is on screen.
+    export_args = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in filters.items() if v}
 
     return render_template(
         "admin/dashboard.html", user=current_user, status_counts=status_counts,
         intakes=intakes, filters=filters, is_filtered=is_filtered,
+        export_url=url_for("admin.export_csv", **export_args),
         statuses=STATUSES, age_categories=AGE_CATEGORIES,
         total=sum(counts.values()),
     )
+
+
+CSV_COLUMNS = [
+    ("intake_id", "Intake ID"), ("submitted_at", "Submitted (UTC)"), ("status", "Status"),
+    ("client_name", "Name"), ("client_email", "Email"), ("client_phone", "Phone"),
+    ("age_category", "Age category"), ("tried_accommodations", "Tried accommodations"),
+    ("disability_details", "Injury or condition"), ("case_summary", "Case summary"),
+]
+
+
+def csv_safe(value):
+    """Stop spreadsheet formula injection: Excel runs cells that start with = + - @."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def csv_value(record, field):
+    value = getattr(record, field)
+    if field == "submitted_at":
+        return value.strftime("%Y-%m-%d %H:%M") if value else ""
+    if field == "tried_accommodations":
+        return "Yes" if value else "No"
+    return csv_safe(value)
+
+
+@admin.route("/admin/export.csv")
+@login_required
+def export_csv():
+    filters, _ = read_filters(request.args)
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow([label for _, label in CSV_COLUMNS])
+    for record in filter_intakes(**filters):
+        writer.writerow([csv_value(record, field) for field, _ in CSV_COLUMNS])
+
+    filename = f"aplin-law-intakes-{utcnow():%Y%m%d-%H%M}.csv"
+    return Response(
+        "\ufeff" + out.getvalue(),  # byte-order mark so Excel reads accented names correctly
+        mimetype="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
 
 @admin.route("/admin/intakes/<int:intake_id>")

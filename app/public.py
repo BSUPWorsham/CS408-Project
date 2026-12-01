@@ -1,6 +1,6 @@
 """Public-facing pages: Home, About, Practice Areas, Resources, Contact, How SS Works."""
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 
 public = Blueprint("public", __name__)
@@ -27,7 +27,7 @@ def health():
 
 @public.app_context_processor
 def inject_year():
-    return {"now_year": datetime.utcnow().year}
+    return {"now_year": datetime.now(timezone.utc).year}
 
 
 STAGES = [

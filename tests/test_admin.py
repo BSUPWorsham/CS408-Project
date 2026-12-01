@@ -104,7 +104,7 @@ def test_invalid_filters_are_ignored_with_a_message(app):
     filters, errors = read_filters(MultiDict({
         "status": "Bogus", "age_category": "40-49", "start": "not-a-date", "end": "2026-11-01",
     }))
-    assert filters == {"status": "", "age_category": "", "start": None, "end": date(2026, 11, 1)}
+    assert filters == {"q": "", "status": "", "age_category": "", "start": None, "end": date(2026, 11, 1)}
     assert len(errors) == 3
 
 
